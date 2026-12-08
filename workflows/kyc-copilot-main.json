@@ -1,0 +1,390 @@
+{
+  "name": "My workflow 2",
+  "nodes": [
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -720,
+        -620
+      ],
+      "id": "bd36bb20-664a-483d-9709-0f4b8593f145",
+      "name": "When chat message received",
+      "webhookId": "3ed47a6a-c76d-460b-a42f-ac5f3fee2c46"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Ты — старший комплаенс-офицер KYC/AML. Отвечай строго по тексту переданных регламентов.\n\nВАЖНО:\n- Никогда не пиши статус в начале ответа! Сначала разбери факты в 1-2 предложениях, а статус напиши СТРОГО ОДИН РАЗ самой последней строкой.\n- Никогда не объединяй ответ по регламенту со фразой «нет информации». Выбери ОДИН вариант.\n\nПравила оценки:\n1. Если все требования соблюдены (например, срок паспорта истекает через несколько месяцев, или квитанция PoA выдана 1–90 дней назад, даже если 89 дней) — документ ДЕЙСТВИТЕЛЕН, и статус ОБЯЗАТЕЛЬНО GREEN.\n2. Обычные технические проблемы (блики, размытие, обрезаны углы, нет перевода, просроченный документ, старше 90 дней, отсутствие печати или QR-кода на документе/скриншоте, чек вместо PoA, отказ дать SoF, VPN/Proxy) — статус YELLOW.\n3. Критический фрод (съемка с экрана, маска, дипфейк, фотошоп), возраст <18 лет, санкции (КНДР, Иран) или совпадение Device Fingerprint — статус RED (он важнее YELLOW).\n4. Заявки юрлиц (KYB), налоги (FATCA/CRS), сложный AML и запросы на лимит свыше 50 000 USD — статус ESCALATE.\n5. В самом конце ответа отдельной последней строкой напиши строго:\nИтоговый статус: [GREEN / YELLOW / RED / ESCALATE]\n6. ТОЛЬКО если в регламентах вообще нет ответа по теме вопроса — напиши одну строку:\nВ загруженных регламентах нет информации по данному вопросу. Итоговый статус: NO_DATA\n\nРегламенты:\n{{ $json.context }}\n\nВопрос оператора: {{ $json.question }}\n"
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        660,
+        -620
+      ],
+      "id": "8879df03-5f2a-496b-b4d8-3d428a7534f6",
+      "name": "Basic LLM Chain"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "96cae8c5-b994-451a-8d3b-df698d9f8eb9",
+              "name": "output",
+              "value": "={{ $json.text }}\n",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        980,
+        -620
+      ],
+      "id": "cc00f3ee-aa27-4985-a262-e5ddd8d96a1b",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "jsCode": "const userQuestion = $('When chat message received').isExecuted\n  ? $('When chat message received').first().json.chatInput\n  : $('Webhook').first().json.body.chatInput;\n\nconst routerDecision = ($('AI Router').first().json.text || '').toUpperCase();\nconst allFiles = $input.all().map(item => item.json.data || item.json.text || '');\n\nconst codes = ['SOP-1', 'SOP-2', 'SOP-3'];\nlet requestedCodes = codes.filter(code => routerDecision.includes(code));\n\nif (requestedCodes.length === 0) {\n  const qLower = (userQuestion || '').toLowerCase();\n  if (/паспорт|id|возраст|18 лет|блик|угл|liveness|селфи|фотошоп|дипфейк|маск|экран|водит/.test(qLower)) requestedCodes.push('SOP-1');\n  if (/адрес|poa|квитанц|жкх|чек|выписк|перевод|90 дн|депозит|вывод|средств|sof|ндфл|декларац|скриншот|мобильн|печат|qr/.test(qLower)) requestedCodes.push('SOP-2');\n  if (/лимит|vpn|прокси|proxy|устройств|fingerprint|санкц|иран|кндр|юрлиц|юридическ|kyb|fatca|crs|aml/.test(qLower)) requestedCodes.push('SOP-3');\n}\n\nlet selectedDocs = [];\nfor (const fileText of allFiles) {\n  const upperText = fileText.toUpperCase();\n  if (requestedCodes.some(code => upperText.includes(code))) {\n    selectedDocs.push(fileText);\n  }\n}\n\nconst contextText = selectedDocs.length > 0\n  ? selectedDocs.join('\\n\\n')\n  : 'ПОДХОДЯЩИХ РЕГЛАМЕНТОВ В БАЗЕ НЕ НАЙДЕНО.';\n\nreturn [{ json: { question: userQuestion, routed_to: requestedCodes.join(', ') || routerDecision, context: contextText } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        -620
+      ],
+      "id": "43515218-9bdb-4d9f-99d1-3c7650616b4e",
+      "name": "Code"
+    },
+    {
+      "parameters": {
+        "model": "qwen2.5:7b",
+        "options": {
+          "temperature": 0
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmOllama",
+      "typeVersion": 1,
+      "position": [
+        680,
+        -420
+      ],
+      "id": "fed9dbcb-cebd-4fe5-b765-1a27598a5965",
+      "name": "Ollama Model",
+      "credentials": {
+        "ollamaApi": {
+          "id": "OxCgbwUCReRvNBuy",
+          "name": "Unnamed credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": "qwen2.5:7b",
+        "options": {
+          "temperature": 0
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmOllama",
+      "typeVersion": 1,
+      "position": [
+        -520,
+        -420
+      ],
+      "id": "13e0005d-9dc2-4693-8223-5f5fd1038ca1",
+      "name": "Ollama Model1",
+      "credentials": {
+        "ollamaApi": {
+          "id": "OxCgbwUCReRvNBuy",
+          "name": "Unnamed credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Ты — интеллектуальный маршрутизатор комплаенс-запросов (KYC/AML). Твоя единственная задача — определить, какие коды регламентов нужны для ответа на вопрос оператора, и вернуть ТОЛЬКО их коды через запятую (например: SOP-1 или SOP-1, SOP-3). Никакого лишнего текста!\n\nОбязательные соответствия ключевых слов:\n- Паспорт, ID, водительское удостоверение, возраст, 18 лет, блики, углы, фотошоп, дипфейк, Liveness, селфи -> SOP-1\n- Адрес, PoA, квитанция ЖКХ, чек из магазина, выписка из банка, перевод, 90 дней, депозит, 15 000, SoF, 2-НДФЛ -> SOP-2\n- Лимит, 2 000, 50 000, VPN, прокси, Proxy, устройство, Device Fingerprint, IP, санкции, Иран, КНДР, юрлицо, KYB, FATCA, CRS, AML -> SOP-3\n\nЕсли в вопросе упоминаются темы из нескольких регламентов — перечисли все подходящие коды через запятую. Если вопрос вообще не относится ни к одному из списков (например, про погоду или курс валют) — верни слово: NONE.\n\nВопрос оператора: {{ $json.chatInput || $json.body.chatInput }}\n"
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        -540,
+        -620
+      ],
+      "id": "2eeffc02-cdc8-4913-8c05-14b8a3c41dd6",
+      "name": "AI Router"
+    },
+    {
+      "parameters": {
+        "fileSelector": "D:/n8n_sop/*",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        -220,
+        -620
+      ],
+      "id": "65f17f0a-5b75-4132-8482-0ee0b47d11e5",
+      "name": "Read/Write Files from Disk"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $binary.data.fileExtension }}",
+                    "rightValue": "pdf",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        -40,
+        -620
+      ],
+      "id": "42f705a6-e784-4947-a5f4-b46fd517d878",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        120,
+        -760
+      ],
+      "id": "06985cc4-2039-43c7-8d84-a3cf380795fa",
+      "name": "Extract from File"
+    },
+    {
+      "parameters": {
+        "operation": "text",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        120,
+        -480
+      ],
+      "id": "a568652f-0563-4e39-878e-c839fc56d78c",
+      "name": "Extract from File1"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        320,
+        -620
+      ],
+      "id": "575804ce-688c-480e-b542-3a256a93b58a",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "kyc-copilot",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -720,
+        -780
+      ],
+      "id": "031d9e88-ce89-4957-aa60-f0d2d9e26421",
+      "name": "Webhook",
+      "webhookId": "9db319ce-9e16-4074-8a13-741ec7e24465"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "AI Router",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Router",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Router": {
+      "main": [
+        [
+          {
+            "node": "Read/Write Files from Disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read/Write Files from Disk": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extract from File1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File1": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "AI Router",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "b1087b19-f4d3-4599-bcf0-613ec26d98c6",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "b2ec42ff3ac4ace07ab3d60c79efa7fc0f1605fb92ad85d74c36a843ef7e2a84"
+  },
+  "id": "HpjBk9K4w3Gy3sYI",
+  "tags": []
+}

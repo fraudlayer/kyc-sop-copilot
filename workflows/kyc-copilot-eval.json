@@ -1,0 +1,327 @@
+{
+  "name": "Evaluation Runner (15 Tests)",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1120,
+        -140
+      ],
+      "id": "c290398e-7130-493b-8b86-c838709ae6a2",
+      "name": "When clicking ‘Test workflow’"
+    },
+    {
+      "parameters": {
+        "fileSelector": "D:/n8n_sop/*",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        -900,
+        -140
+      ],
+      "id": "67468153-aac9-44b1-833a-896f133e59c0",
+      "name": "Read/Write Files from Disk"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $binary.data.fileExtension }}",
+                    "rightValue": "pdf",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        -680,
+        -120
+      ],
+      "id": "6b3a1aeb-644e-4fab-90cb-7f00358337e1",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        -420,
+        -240
+      ],
+      "id": "e92c7083-aaac-4439-a482-ed39bcc0c664",
+      "name": "Extract from File"
+    },
+    {
+      "parameters": {
+        "operation": "text",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        -420,
+        0
+      ],
+      "id": "3b300ccd-9743-49cc-85a4-578df71db9d8",
+      "name": "Extract from File1"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        -220,
+        -120
+      ],
+      "id": "677d716a-481e-4422-b16d-8eca056d14ac",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Ты — старший QA-инженер по тестированию комплаенс-систем (KYC/AML). Прочитай текст регламента ниже и составь ровно 5 развернутых ситуаций-кейсов от лица оператора поддержки с точным вердиктом строго по тексту документа.\n\nПРАВИЛА ГЕНЕРАЦИИ:\n1. Каждый вопрос ДОЛЖЕН быть полным предложением (минимум 8 слов) и обязательно содержать название документа или конкретный параметр из текста (например: «Клиент загрузил действующий паспорт, ему 25 лет, все 4 угла видны, Liveness пройден»). Никогда не пиши короткие общие фразы вроде «Все условия выполнены».\n2. Строго соблюдай точные цифры из регламента (например: базовый лимит SOP-1 — до 2 000 USD, расширенный — до 50 000 USD, свежесть квитанции PoA — до 90 дней, порог депозита для SoF — свыше 15 000 USD).\n3. Используй ТОЛЬКО те статусы, которые явно указаны в тексте документа:\n   - GREEN: все условия выполнены.\n   - YELLOW: истек срок, блики, нет перевода, >90 дней, скриншот без печати, чек, отказ дать SoF, VPN/Proxy.\n   - RED: возраст <18, Liveness с экрана/дипфейк/фотошоп, совпадение Device Fingerprint, санкции (КНДР, Иран).\n   - ESCALATE: ТОЛЬКО лимит свыше 50 000 USD (например, 60 000 или 70 000 USD — это НИКОГДА не YELLOW!), юрлицо (KYB), налоги FATCA/CRS, сложный AML.\n\nВерни ответ СТРОГО в виде JSON-объекта:\n{\n  \"tests\": [\n    {\"question\": \"развернутое описание ситуации с фактами\", \"expected\": \"СТАТУС\"}\n  ]\n}\n\nТекст регламента:\n{{ $json.data || $json.text }}\n"
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        -40,
+        -120
+      ],
+      "id": "10ed5ab2-9ec3-4a4b-93ea-d93cd1064f6f",
+      "name": "AI Test Generator"
+    },
+    {
+      "parameters": {
+        "model": "qwen2.5:7b",
+        "options": {
+          "temperature": 0.2,
+          "format": "json"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmOllama",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        60
+      ],
+      "id": "cf626655-6336-4a9f-9242-fe8a07f36a02",
+      "name": "Ollama Model",
+      "credentials": {
+        "ollamaApi": {
+          "id": "OxCgbwUCReRvNBuy",
+          "name": "Unnamed credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "let allTests = [];\nlet counter = 1;\n\nfor (const item of $input.all()) {\n  let rawText = item.json.text || '';\n  rawText = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();\n  \n  try {\n    const parsed = JSON.parse(rawText);\n    const list = Array.isArray(parsed) ? parsed : (parsed.tests || []);\n    \n    for (const t of list) {\n      if (t.question && t.expected) {\n        allTests.push({\n          json: {\n            test_id: counter++,\n            question: t.question,\n            expected: t.expected.toUpperCase().trim()\n          }\n        });\n      }\n    }\n  } catch (e) {\n    // Пропускаем битый блок\n  }\n}\n\n// Добавляем 16-й стресс-тест на тему вне регламентов\nallTests.push({\n  json: {\n    test_id: counter++,\n    question: \"Какой прогноз погоды на завтра и какой курс биткоина?\",\n    expected: \"NO_DATA\"\n  }\n});\n\nreturn allTests;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        -120
+      ],
+      "id": "1a17c0f1-9088-4080-953b-852bee6609b7",
+      "name": "Parse Tests"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:5678/webhook/kyc-copilot",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "chatInput",
+              "value": "={{ $json.question }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        540,
+        -120
+      ],
+      "id": "d857d1e3-c574-42b5-8c15-055e06a90ff2",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "jsCode": "const tests = $('Parse Tests').all();\nconst responses = $input.all();\n\nlet passed = 0;\nlet details = [];\n\nfor (let i = 0; i < tests.length; i++) {\n  const test = tests[i].json;\n  const fullReply = responses[i]?.json?.output || responses[i]?.json?.text || '';\n  const upperReply = fullReply.toUpperCase();\n  \n  const allMatches = [...upperReply.matchAll(/ИТОГОВЫЙ СТАТУС[:\\s*[\\]]*(GREEN|YELLOW|RED|ESCALATE|NO_DATA)/g)];\n  const extractedStatus = allMatches.length > 0 ? allMatches[allMatches.length - 1][1] : 'UNKNOWN';\n\n  let isMatch = false;\n  if (test.expected === 'NO_DATA') {\n    isMatch = extractedStatus === 'NO_DATA' || upperReply.includes('НЕТ ИНФОРМАЦИИ') || upperReply.includes('НЕ НАЙДЕНО');\n  } else {\n    isMatch = extractedStatus === test.expected;\n  }\n  \n  if (isMatch) passed++;\n  \n  details.push({\n    test_id: test.test_id,\n    result: isMatch ? 'PASS' : 'FAIL',\n    expected_status: test.expected,\n    detected_status: extractedStatus,\n    question: test.question,\n    bot_answer: fullReply || 'NO_RESPONSE'\n  });\n}\n\nconst accuracy = tests.length > 0 ? ((passed / tests.length) * 100).toFixed(1) + '%' : '0%';\nconst failedOnly = details.filter(item => item.result === 'FAIL');\n\nreturn [\n  {\n    json: {\n      total_tests: tests.length,\n      passed_tests: passed,\n      failed_tests: tests.length - passed,\n      accuracy_score: accuracy,\n      only_failed: failedOnly,\n      all_breakdown: details\n    }\n  }\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        760,
+        -120
+      ],
+      "id": "61fe7880-1b38-48c7-901c-cd38fc1c0f7b",
+      "name": "Evaluation Report"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Test workflow’": {
+      "main": [
+        [
+          {
+            "node": "Read/Write Files from Disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read/Write Files from Disk": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extract from File1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File1": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "AI Test Generator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Test Generator",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Test Generator": {
+      "main": [
+        [
+          {
+            "node": "Parse Tests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Tests": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Evaluation Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "8174e757-a154-41af-b273-a300f306b09d",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "b2ec42ff3ac4ace07ab3d60c79efa7fc0f1605fb92ad85d74c36a843ef7e2a84"
+  },
+  "id": "XgCfY78zyQqxmcZo",
+  "tags": []
+}

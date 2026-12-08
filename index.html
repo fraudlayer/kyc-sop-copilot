@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KYC & AML Policy Copilot</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: #0f172a; color: #f8fafc; display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 20px; }
+    .app { width: 100%; max-width: 780px; background: #1e293b; border: 1px solid #334155; border-radius: 16px; display: flex; flex-direction: column; height: 85vh; overflow: hidden; box-shadow: 0 20px 40px rgba(0,0,0,0.4); }
+    .header { padding: 18px 24px; background: #0f172a; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; }
+    .header h1 { font-size: 18px; font-weight: 600; }
+    .status-dot { font-size: 12px; color: #34d399; display: flex; align-items: center; gap: 6px; }
+    .status-dot::before { content: ""; width: 8px; height: 8px; background: #34d399; border-radius: 50%; }
+    .chat { flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+    .msg { max-width: 82%; padding: 14px 16px; border-radius: 12px; line-height: 1.5; font-size: 14px; white-space: pre-wrap; }
+    .msg.user { align-self: flex-end; background: #2563eb; color: #fff; border-bottom-right-radius: 4px; }
+    .msg.bot { align-self: flex-start; background: #334155; color: #f1f5f9; border-bottom-left-radius: 4px; }
+    .badge { display: inline-block; margin-top: 10px; padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.5px; }
+    .GREEN { background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid #10b981; }
+    .YELLOW { background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid #f59e0b; }
+    .RED { background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid #ef4444; }
+    .ESCALATE { background: rgba(168, 85, 247, 0.2); color: #c084fc; border: 1px solid #a855f7; }
+    .NO_DATA { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; border: 1px solid #64748b; }
+    .presets { padding: 10px 20px; background: #1e293b; border-top: 1px solid #334155; display: flex; gap: 8px; flex-wrap: wrap; }
+    .preset-btn { background: #0f172a; color: #94a3b8; border: 1px solid #334155; padding: 6px 10px; border-radius: 8px; font-size: 12px; cursor: pointer; transition: 0.2s; }
+    .preset-btn:hover { color: #fff; border-color: #3b82f6; }
+    .input-area { padding: 16px 20px; background: #0f172a; border-top: 1px solid #334155; display: flex; gap: 10px; }
+    input { flex: 1; background: #1e293b; border: 1px solid #334155; color: #fff; padding: 12px 14px; border-radius: 10px; font-size: 14px; outline: none; }
+    input:focus { border-color: #3b82f6; }
+    button.send { background: #2563eb; color: #fff; border: none; padding: 0 20px; border-radius: 10px; font-weight: 600; cursor: pointer; transition: 0.2s; }
+    button.send:hover { background: #1d4ed8; }
+    button.send:disabled { opacity: 0.5; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="header">
+      <h1>🛡️ KYC & AML Policy Copilot</h1>
+      <div class="status-dot">n8n RAG Engine Ready</div>
+    </div>
+
+    <div class="chat" id="chat">
+      <div class="msg bot">Привет! Опиши ситуацию по заявке клиента, и я проверю её по регламентам SOP-1, SOP-2 и SOP-3.</div>
+    </div>
+
+    <div class="presets">
+      <button class="preset-btn" onclick="setPrompt('Клиент загрузил действующий паспорт, ему 24 года, все 4 угла видны, Liveness пройден.')">✅ Валидный паспорт</button>
+      <button class="preset-btn" onclick="setPrompt('На фото паспорта сильный блик на голограмме, фамилия читается плохо.')">⚠️ Блик на фото</button>
+      <button class="preset-btn" onclick="setPrompt('Клиент указал, что он резидент Ирана и хочет открыть счет.')">⛔ Санкции (Иран)</button>
+      <button class="preset-btn" onclick="setPrompt('Юридическое лицо запрашивает лимит 75 000 USD в сутки.')">🟣 Юрлицо + лимит</button>
+    </div>
+
+    <div class="input-area">
+      <input type="text" id="input" placeholder="Введите ситуацию клиента..." onkeydown="if(event.key==='Enter') sendMessage()">
+      <button class="send" id="sendBtn" onclick="sendMessage()">Отправить</button>
+    </div>
+  </div>
+
+  <script>
+    const WEBHOOK_URL = 'http://localhost:5678/webhook/kyc-copilot';
+
+    const chat = document.getElementById('chat');
+    const input = document.getElementById('input');
+    const sendBtn = document.getElementById('sendBtn');
+
+    function setPrompt(text) {
+      input.value = text;
+      input.focus();
+    }
+
+    function addMessage(text, sender) {
+      const div = document.createElement('div');
+      div.className = `msg ${sender}`;
+      
+      if (sender === 'bot') {
+        const match = text.match(/Итоговый статус:\s*\[?(GREEN|YELLOW|RED|ESCALATE|NO_DATA)\]?/i);
+        div.textContent = text;
+        if (match) {
+          const status = match[1].toUpperCase();
+          const badge = document.createElement('div');
+          badge.className = `badge ${status}`;
+          badge.textContent = `СТАТУС: ${status}`;
+          div.appendChild(document.createElement('br'));
+          div.appendChild(badge);
+        }
+      } else {
+        div.textContent = text;
+      }
+
+      chat.appendChild(div);
+      chat.scrollTop = chat.scrollHeight;
+      return div;
+    }
+
+    async function sendMessage() {
+      const text = input.value.trim();
+      if (!text) return;
+
+      addMessage(text, 'user');
+      input.value = '';
+      sendBtn.disabled = true;
+      const loadingMsg = addMessage('Проверяю регламенты...', 'bot');
+
+      try {
+        const response = await fetch(WEBHOOK_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chatInput: text })
+        });
+        const rawData = await response.json();
+        const data = Array.isArray(rawData) ? rawData[0] : rawData;
+        const reply = data.output || data.text || data.response || JSON.stringify(data);
+        loadingMsg.remove();
+        addMessage(reply, 'bot');
+      } catch (err) {
+        loadingMsg.textContent = 'Ошибка соединения с n8n. Проверь, что сценарий My workflow 2 включен (Active).';
+      } finally {
+        sendBtn.disabled = false;
+      }
+    }
+  </script>
+</body>
+</html>
